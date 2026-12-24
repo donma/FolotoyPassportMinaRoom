@@ -1,0 +1,8 @@
+# Preserve original NVS, PHY, userdata and assets offsets.
+# The former OTA application slots are replaced by one factory application.
+# Name,     Type, SubType, Offset,   Size,      Flags
+nvs,        data, nvs,     0x9000,   0x4000,
+phy_init,   data, phy,     0xf000,   0x1000,
+userdata,   data, spiffs,  0x10000,  0x10000,
+factory,    app,  factory, 0x20000,  0x5e0000,
+assets,     data, spiffs,  0x600000, 0x200000,

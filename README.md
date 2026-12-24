@@ -1,18 +1,18 @@
 # Mina Room for FoloToy AI Passport
 
-把 Mina 的房間帶到 FoloToy AI Passport。這個版本可離線顯示房間，播放短動畫，並提供可切換的背景音樂。本儲存庫提供已編譯韌體、部署說明與 AI Agent 提示詞，不包含參考專案的原始程式碼。
+把 Mina 的房間帶到 FoloToy AI Passport。這個版本可離線顯示房間，播放短動畫，並提供可切換的背景音樂。本儲存庫提供 Passport 版客製程式、已編譯韌體、部署說明與 AI Agent 提示詞。
 
 ![Mina 房間動畫示意](docs/preview.gif)
 
-上圖由原始房間動畫素材製作，展示畫面風格與動作，並非 Passport 螢幕實拍。裝置實際畫面會加上問候文字，顯示尺寸、畫質與動作流暢度也會有所不同。
+上圖以房間動畫素材模擬 Passport 畫面，包含左上問候與下方對話框，並非裝置螢幕實拍。實際色彩、畫質與動作流暢度可能不同。
 
 ## 功能與操作
 
-- 內建 14 組房間，從參考專案前 50 組素材中選取動畫長度較短的 14 組。
+- 內建 14 組房間。
 - 開機隨機顯示房間，下方顯示隨機問候語，左上角顯示「您好，主人」。
 - **上鍵**切換背景音樂開關。開機預設關閉。
 - **下鍵**隨機切換至另一間房間，並立即播放該房間的動畫。
-- **確定鍵**目前沒有功能。
+- **確定鍵**預留給開發者擴充其他功能，目前沒有動作。
 - 動畫取樣自原影片整段，目標每秒 5 格，播放完成後停在最後一格。實際播放速度受硬體負載影響。
 - 背景音樂依原網頁版的即時合成方式移植並簡化，音色可能與網頁版不同。
 - 離線運作，不需要 Wi-Fi 或帳號。沒有收藏功能。
@@ -125,6 +125,39 @@ esptool 5.x 的命令選項可能不同，請以本機 `--help` 為準。燒錄�
 **如何回到原廠韌體？**
 
 請使用事先備份的裝置映像或適用該硬體版本的官方韌體，並依其文件還原。本儲存庫不提供原廠還原映像。
+
+## 原始碼與自行建置
+
+[`firmware/`](firmware/) 包含本專案的 Passport 應用程式、音樂與畫面處理、分區設定、素材打包工具和素材測試。原本的 MinaRoomMuseSpace 網頁原始碼和素材，以及 FoloToy 的 BSP 和第三方 JPEG 解碼器，沒有放入此目錄。若只想安裝，使用上方 ZIP 即可。
+
+從原始碼建置需要另行取得下列專案與工具。
+
+- [FoloToy/ai-passport](https://github.com/FoloToy/ai-passport)，本次使用 commit `b2c65ce162dfe18803af60040a038ff136132af3` 的硬體支援程式。
+- [Shinku-Chen/ai-passport](https://github.com/Shinku-Chen/ai-passport/tree/feature/port-nianniang-landscape) 的 `main/nn_jpeg`，本次使用 commit `ecc001e8246380cbf3f8a0e3d2253c7f6122f284`。
+- [MinaRoomMuseSpace](https://github.com/minahsutw/MinaRoomMuseSpace) 的素材及目錄資料。素材授權請參考該專案。
+- ESP-IDF 5.5.3、Python 與 Pillow、FFmpeg，以及支援繁體中文的字型。
+
+以下示範在全新的 Windows PowerShell 工作目錄準備專案。請先切換到已啟用 ESP-IDF 5.5.3 的環境，並確保 `git`、`python`、`ffmpeg` 和 `idf.py` 可執行。`<本儲存庫路徑>` 請改成本儲存庫的實際路徑。
+
+```powershell
+git clone https://github.com/FoloToy/ai-passport.git passport-build
+git -C passport-build checkout b2c65ce162dfe18803af60040a038ff136132af3
+git clone --branch feature/port-nianniang-landscape https://github.com/Shinku-Chen/ai-passport.git jpeg-reference
+git -C jpeg-reference checkout ecc001e8246380cbf3f8a0e3d2253c7f6122f284
+git clone https://github.com/minahsutw/MinaRoomMuseSpace.git mina-assets
+python -m pip install Pillow
+
+Copy-Item '<本儲存庫路徑>\firmware\*' passport-build -Recurse -Force
+Copy-Item jpeg-reference\main\nn_jpeg passport-build\main\mina_jpeg -Recurse
+Set-Location passport-build
+
+python tools\pack_mina.py --source ..\mina-assets --ffmpeg ffmpeg `
+  --font C:\Windows\Fonts\msjh.ttc --quality 38
+idf.py set-target esp32c3
+idf.py build
+```
+
+打包工具會依素材目錄產生 `main/mina.pack`、`main/mina_records.h` 和 `main/mina_greetings.h`。字型或 FFmpeg 版本不同時，產生的檔案可能與發布版不同；若素材超出容量，打包工具會報錯。完成建置後，依 `build/flash_args` 確認位址，並遵守上方備份與分段燒錄說明。不要把原始素材或下載的參考專案直接提交到本儲存庫。
 
 ## 授權與來源
 
