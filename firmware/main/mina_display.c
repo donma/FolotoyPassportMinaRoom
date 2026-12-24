@@ -24,9 +24,96 @@ static DMA_ATTR uint8_t s_band[BSP_LCD_W * 16 * 2] __attribute__((aligned(4)));
 static uint8_t s_jpeg_pool[6144] __attribute__((aligned(4)));
 static SemaphoreHandle_t s_done;
 static unsigned s_greeting;
+static uint8_t s_message[600];
+static bool s_dynamic, s_weather;
 static int s_battery = -1;
-void mina_display_greeting(unsigned greeting) { s_greeting = greeting % MINA_GREETINGS; }
+static uint8_t s_name_bitmap[336];
+static bool s_has_name;
+static bool s_setup;
+static bool s_setup_ready;
+void mina_display_greeting(unsigned greeting) { s_greeting = greeting % MINA_GREETINGS; s_dynamic = s_weather = false; }
+void mina_display_message(const uint8_t bitmap[600], bool weather) {
+    memcpy(s_message, bitmap, sizeof(s_message));
+    s_dynamic = true;
+    s_weather = weather;
+}
 void mina_display_battery(int percent) { s_battery = percent >= 0 && percent <= 100 ? percent : -1; }
+void mina_display_name_bitmap(const uint8_t *bitmap) {
+    s_has_name = bitmap != NULL;
+    if (bitmap) memcpy(s_name_bitmap, bitmap, sizeof(s_name_bitmap));
+}
+void mina_display_setup(bool active, bool ready) {
+    s_setup = active;
+    s_setup_ready = ready;
+}
+
+// Five-column lettering used on the device's network setup card.
+static const uint8_t s_letters[40][7] = {
+    {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
+    {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
+    {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
+    {14,17,17,15,1,1,14},
+    {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
+    {30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},
+    {14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},
+    {7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},
+    {17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},
+    {30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},
+    {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},
+    {17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
+    {17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
+    {0,0,0,0,0,12,12},{0,12,12,0,12,12,0},{0,0,0,0,0,0,31},{0,0,0,31,0,0,0}
+};
+static const uint8_t *letter_rows(char c) {
+    if (c >= '0' && c <= '9') return s_letters[c - '0'];
+    if (c >= 'A' && c <= 'Z') return s_letters[10 + c - 'A'];
+    if (c == '.') return s_letters[36];
+    if (c == ':') return s_letters[37];
+    if (c == '_') return s_letters[38];
+    if (c == '-') return s_letters[39];
+    return NULL;
+}
+static void setup_pixel(unsigned x, unsigned y, unsigned top, unsigned height, uint16_t color) {
+    if (x >= BSP_LCD_W || y < top || y >= top + height) return;
+    unsigned pos = ((y - top) * BSP_LCD_W + x) * 2;
+    s_band[pos] = color >> 8;
+    s_band[pos + 1] = color;
+}
+static void setup_text(const char *text, unsigned y, unsigned scale, unsigned top, unsigned height, uint16_t color) {
+    unsigned length = strlen(text);
+    unsigned left = (BSP_LCD_W - (length * 6 - 1) * scale) / 2;
+    for (unsigned i = 0; i < length; ++i) {
+        const uint8_t *rows = letter_rows(text[i]);
+        if (!rows) continue;
+        for (unsigned r = 0; r < 7; ++r)
+            for (unsigned c = 0; c < 5; ++c)
+                if (rows[r] & (1u << (4 - c)))
+                    for (unsigned dy = 0; dy < scale; ++dy)
+                        for (unsigned dx = 0; dx < scale; ++dx)
+                            setup_pixel(left + (i * 6 + c) * scale + dx, y + r * scale + dy, top, height, color);
+    }
+}
+static void setup_overlay(unsigned top, unsigned height) {
+    for (unsigned y = top; y < top + height; ++y) {
+        if (y < 48 || y >= 258) continue;
+        for (unsigned x = 12; x < 228; ++x) {
+            bool edge = x == 12 || x == 227 || y == 48 || y == 257;
+            setup_pixel(x, y, top, height, edge ? 0xccad : 0x18c3);
+        }
+    }
+    if (!s_setup_ready) {
+        setup_text("WIFI ERROR", 110, 2, top, height, 0xff3a);
+        setup_text("OK: EXIT", 210, 2, top, height, 0xccad);
+        return;
+    }
+    setup_text("WIFI SETUP", 57, 2, top, height, 0xff3a);
+    setup_text("SSID", 83, 1, top, height, 0xccad);
+    setup_text("MINA_ROOM_WIFI", 95, 2, top, height, 0xff3a);
+    setup_text("NO PASSWORD", 122, 1, top, height, 0xccad);
+    setup_text("IP ADDRESS", 152, 1, top, height, 0xccad);
+    setup_text("192.168.4.1", 164, 2, top, height, 0xff3a);
+    setup_text("OK: EXIT", 210, 2, top, height, 0xccad);
+}
 
 // 3x5 bitmap digits, a percent sign, and an unavailable indicator.
 static const uint16_t s_digits[] = {
@@ -116,10 +203,10 @@ static int draw_mcu(JDEC *jd, void *bitmap, JRECT *rect)
                 bool ink = false;
                 if (top && screen_y >= 16 && screen_y < 40 && x >= 16 && x < 128) {
                     unsigned pos = (screen_y - 16) * 14 + (x - 16) / 8;
-                    ink = (mina_welcome[pos] & (0x80u >> ((x - 16) % 8))) != 0;
+                    ink = ((s_has_name ? s_name_bitmap : mina_welcome)[pos] & (0x80u >> ((x - 16) % 8))) != 0;
                 } else if (bottom && screen_y >= 272 && screen_y < 296 && x >= 20 && x < 220) {
                     unsigned pos = (screen_y - 272) * 25 + (x - 20) / 8;
-                    ink = (mina_greetings[s_greeting][pos] & (0x80u >> ((x - 20) % 8))) != 0;
+                    ink = ((s_dynamic ? s_message : mina_greetings[s_greeting])[pos] & (0x80u >> ((x - 20) % 8))) != 0;
                 }
                 uint16_t color = ink ? 0xff3a : edge ? 0xccad : 0x18c3;
                 unsigned pos = (y * BSP_LCD_W + x) * 2;
@@ -127,6 +214,8 @@ static int draw_mcu(JDEC *jd, void *bitmap, JRECT *rect)
                 s_band[pos + 1] = color;
             }
         }
+        if (s_weather) setup_text("OPEN-METEO.COM", 296, 1, rect->top, height, 0xccad);
+        if (s_setup) setup_overlay(rect->top, height);
         esp_err_t err = esp_lcd_panel_draw_bitmap(bsp_display_panel(), 0, rect->top,
                                                   BSP_LCD_W, rect->bottom + 1, s_band);
         if (err != ESP_OK) {

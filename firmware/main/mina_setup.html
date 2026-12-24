@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mina Room 設定</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#191719;color:#f7ead4;font:16px system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:24px 20px}h1{font-size:26px;color:#ffdb9f;margin:0 0 8px}
+p,small{color:#cfc1ae;line-height:1.5}section{border:1px solid #665543;border-radius:14px;padding:16px;margin:16px 0}
+label{display:block;margin:12px 0 6px}input,button{font:inherit;border-radius:9px;padding:11px;width:100%}
+input,select{background:#292529;color:#fff;border:1px solid #776b61}select{font:inherit;border-radius:9px;padding:11px;width:100%}button{background:#e9bb79;color:#251a11;border:0;font-weight:bold;margin-top:14px}
+canvas{display:block;margin:12px auto;background:#18c3;border:1px solid #ccad;border-radius:4px;width:224px;height:48px;image-rendering:pixelated}
+#status{min-height:1.5em}a{color:#ffdb9f}
+</style>
+<main>
+<h1>Mina Room 設定</h1>
+<p>設定稱呼與家中 Wi-Fi。儲存時會同步手機時間，完成後裝置會離開設定模式。</p>
+<small>此設定熱點無密碼。請在可信任的環境中設定，完成後立即離開設定模式。傳送資料使用區域網路 HTTP。</small>
+<form id="form">
+<section>
+<label for="name">您的名字</label>
+<input id="name" required autocomplete="off" placeholder="例如 當麻">
+<small>最多 6 個字元。下方為裝置顯示預覽。</small>
+<canvas id="preview" width="112" height="24"></canvas>
+</section>
+<section>
+<label for="ssid">家用 Wi-Fi 名稱</label>
+<input id="ssid" autocomplete="off" placeholder="2.4 GHz Wi-Fi">
+<label for="password">Wi-Fi 密碼</label>
+<input id="password" type="password" autocomplete="new-password" maxlength="63">
+<small>若名稱未變，留空會保留原密碼。清空名稱可移除已儲存的網路。</small>
+</section>
+<section><b>手機時間</b><p id="clock"></p></section>
+<section>
+<label for="city">天氣縣市</label><select id="city"></select>
+<small>每約三小時更新一次。天氣資料來自 <a href="https://open-meteo.com/">Open-Meteo</a>。</small>
+</section>
+<button id="save" type="submit">儲存並離開</button>
+<p id="status" role="status"></p>
+</form>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const ctx=$('preview').getContext('2d',{willReadFrequently:true});
+const cities=['台北市','新北市','桃園市','台中市','台南市','高雄市','基隆市','新竹市','新竹縣','苗栗縣','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','屏東縣','宜蘭縣','花蓮縣','台東縣','澎湖縣','金門縣','連江縣'];
+cities.forEach((name,i)=>$('city').add(new Option(name,i)));
+function render(){
+  const name=Array.from($('name').value);
+  if(name.length>6)$('name').value=name.slice(0,6).join('');
+  const text=$('name').value.trim()+'，您好';
+  ctx.clearRect(0,0,112,24);
+  let size=16; do{ctx.font=size+'px system-ui, sans-serif';if(ctx.measureText(text).width<=108)break;size--}while(size>=8);
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.fillText(text,56,12);
+  const pixels=ctx.getImageData(0,0,112,24).data, bits=new Uint8Array(336);
+  for(let y=0;y<24;y++)for(let x=0;x<112;x++)if(pixels[(y*112+x)*4+3]>=96)bits[y*14+(x>>3)]|=128>>(x&7);
+  return Array.from(bits,b=>b.toString(16).padStart(2,'0')).join('');
+}
+function tick(){$('clock').textContent=new Date().toLocaleString()}
+$('name').addEventListener('input',render);tick();setInterval(tick,1000);
+fetch('/api/config',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(c=>{
+  $('name').value=c.name||'主人';$('ssid').value=c.ssid||'';$('city').value=c.city||0;render();
+}).catch(()=>{$('status').textContent='無法讀取設定，請重新整理。';$('save').disabled=true});
+$('form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const name=$('name').value.trim();
+  if(!name||Array.from(name).length>6){$('status').textContent='請輸入 1 至 6 個字元。';return}
+  $('name').value=name;
+  $('save').disabled=true;$('status').textContent='正在儲存…';
+  try{
+    const r=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      name,ssid:$('ssid').value,password:$('password').value,bitmap:render(),city:Number($('city').value),
+      epoch:Math.floor(Date.now()/1000),offset:-new Date().getTimezoneOffset()
+    })});
+    if(!r.ok)throw Error(await r.text());
+    $('status').textContent='儲存成功，裝置將離開設定模式。';
+  }catch(err){$('status').textContent='儲存失敗。請確認資料並重新連線後再試。';$('save').disabled=false}
+});
+</script>
+</html>

@@ -1,22 +1,34 @@
 # Mina Room for FoloToy AI Passport
 
-把 Mina 的房間帶到 FoloToy AI Passport。這個版本可離線顯示房間，播放短動畫，並提供可切換的背景音樂。本儲存庫提供 Passport 版客製程式、已編譯韌體、部署說明與 AI Agent 提示詞。
+把 Mina 的房間帶到 FoloToy AI Passport。這個版本可顯示房間、播放短動畫與背景音樂，也能透過手機設定稱呼與家用 Wi-Fi。連網更新後，對話框會隨機顯示時間、明天天氣或問候語。本儲存庫提供 Passport 版客製程式、已編譯韌體、部署說明與 AI Agent 提示詞。
 
 ![Mina 房間動畫示意](docs/passport-ui-battery.gif)
 
-上圖以房間動畫素材模擬 Passport 畫面，包含左上問候、右上電量與下方對話框，並非裝置螢幕實拍。示意圖中的電量為範例，實際色彩、畫質與動作流暢度可能不同。
+上圖以房間動畫素材模擬 Passport 畫面，包含左上問候、右上電量與下方對話框，並非裝置螢幕實拍。示意圖中的電量為範例，實際色彩、畫質與動作流暢度可能不同。設定頁與時間、天氣訊息請參考下方說明。
 
 ## 功能與操作
 
 - 內建 14 組房間。
-- 開機隨機顯示房間，下方顯示隨機問候語，左上角顯示「您好，主人」。
+- 開機隨機顯示房間，左上角預設顯示「您好，主人」，可改為自己的稱呼。
 - 右上角顯示電池電量，每 30 秒讀取一次。暫時無法讀取時顯示 `--`。
 - **上鍵**切換背景音樂開關。開機預設關閉。
 - **下鍵**隨機切換至另一間房間，並立即播放該房間的動畫。
-- **確定鍵**預留給開發者擴充其他功能，目前沒有動作。
+- **確定鍵**進入連線設定模式。再按一次確定鍵即可離開，手機儲存成功也會自動離開。
 - 動畫取樣自原影片整段，目標每秒 5 格，播放完成後停在最後一格。實際播放速度受硬體負載影響。
 - 背景音樂依原網頁版的即時合成方式移植並簡化，音色可能與網頁版不同。
-- 離線運作，不需要 Wi-Fi 或帳號。沒有收藏功能。
+- 下方對話框會隨機顯示原本問候語、現在時間或明天天氣。無法連網更新時使用原本的問候詞庫。
+- 基本房間功能可離線使用，不需要帳號。沒有收藏功能。
+
+## 手機設定稱呼與網路
+
+1. 按下 Passport 的**確定鍵**。畫面會顯示免密碼熱點 `MINA_ROOM_WIFI` 與網址。
+2. 手機連上該熱點，使用瀏覽器開啟 [http://192.168.4.1](http://192.168.4.1)。手機提示此 Wi-Fi 無網際網路時，請保持連線。
+3. 輸入最多 6 個字元的名字、家用 2.4 GHz Wi-Fi 名稱及密碼，並選擇天氣縣市。天氣預設台北市。
+4. 按「儲存並離開」會保存設定並同步手機時間。也可以在儲存前再按確定鍵退出。
+
+裝置會在開機或儲存後嘗試網路校時與取得明天天氣，通常每 3 小時更新。連線或校時失敗時使用原本的問候詞庫。天氣取得失敗時不顯示天氣，仍可顯示已校時的時間。失敗後約 15 分鐘重試。更新完成或逾時後會關閉 Wi-Fi，以減少耗電。完全斷電時無法持續計時，重新連網後才會校正。
+
+設定熱點沒有密碼，網頁使用未加密的區域網路 HTTP。請在可信任的環境設定並儘快退出。家用 Wi-Fi 密碼存於裝置 NVS。天氣資料來自 [Open-Meteo](https://open-meteo.com/)，天氣請求也使用未加密 HTTP，資料可能在傳輸中被修改。使用條款見 [Open-Meteo Terms](https://open-meteo.com/en/terms)。
 
 ## 相容裝置
 
@@ -38,13 +50,13 @@ ZIP 內包含以下檔案。
 壓縮檔 SHA-256
 
 ```text
-a5e26e0dd29477d9759480724317c9e9758a4a51847dd8421599cb0e82153860
+3fd40cfa1917229ad368fc409bb84acc4abc91d6c036959a19a51535013567fb
 ```
 
 應用程式 `FoloToy-AI-Passport.bin` SHA-256
 
 ```text
-1b87ae55f1fb52abe3de93d3b9b64a015c853a9e28e96420193a0c9eb4f7e6dd
+6452d0e16e94d3143ab2dd3d5c1062aac7472a1da5c150e86edefbaed5aad59a
 ```
 
 ## 部署前請先確認
@@ -74,7 +86,7 @@ release/MinaRoom-Passport.zip 到我電腦連接的 FoloToy AI Passport。
 
 這個韌體針對 ESP32-C3、8 MB Flash。請先確認實際裝置、串列埠、
 Flash 容量及原本的分區表，並備份整個 Flash 到本機。確認 ZIP 的
-SHA-256 為 a5e26e0dd29477d9759480724317c9e9758a4a51847dd8421599cb0e82153860。
+SHA-256 為 3fd40cfa1917229ad368fc409bb84acc4abc91d6c036959a19a51535013567fb。
 
 將原分區表與 README 所列的 NVS、PHY、userdata、assets 位址與大小
 比對。若硬體不符、備份失敗、分區不相容，或無法確定資料保留方式，
@@ -153,7 +165,7 @@ Copy-Item jpeg-reference\main\nn_jpeg passport-build\main\mina_jpeg -Recurse
 Set-Location passport-build
 
 python tools\pack_mina.py --source ..\mina-assets --ffmpeg ffmpeg `
-  --font C:\Windows\Fonts\msjh.ttc --quality 38
+  --font C:\Windows\Fonts\msjh.ttc --quality 35
 idf.py set-target esp32c3
 idf.py build
 ```

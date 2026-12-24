@@ -45,7 +45,7 @@ int main(int argc, char **argv)
     FILE *f = fopen(argv[1], "rb");
     assert(f && fseek(f, 0, SEEK_END) == 0);
     long size = ftell(f);
-    assert(size > 0 && size <= 5825000 && fseek(f, 0, SEEK_SET) == 0);
+    assert(size > 0 && size <= 5075000 && fseek(f, 0, SEEK_SET) == 0);
     unsigned char *pack = malloc((size_t)size);
     assert(pack && fread(pack, 1, size, f) == (size_t)size);
     fclose(f);
@@ -58,8 +58,13 @@ int main(int argc, char **argv)
         for (unsigned frame = 0; frame < mina_frame_counts[room] + 2; ++frame) {
             ++total_frames;
             mina_record_t r = mina_records[room][frame];
-            assert(r.offset == end && r.length > 0 && r.length <= (size_t)size - end);
-            end += r.length;
+            if (frame == 1) {
+                assert(r.offset == mina_records[room][0].offset &&
+                       r.length == mina_records[room][0].length);
+            } else {
+                assert(r.offset == end && r.length > 0 && r.length <= (size_t)size - end);
+                end += r.length;
+            }
             memset(&in, 0, sizeof(in));
             in.data = pack + r.offset;
             in.size = r.length;
