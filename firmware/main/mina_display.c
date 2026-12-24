@@ -48,7 +48,7 @@ void mina_display_setup(bool active, bool ready) {
 }
 
 // Five-column lettering used on the device's network setup card.
-static const uint8_t s_letters[40][7] = {
+static const uint8_t s_letters[41][7] = {
     {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
     {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
     {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
@@ -62,7 +62,8 @@ static const uint8_t s_letters[40][7] = {
     {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},
     {17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
     {17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
-    {0,0,0,0,0,12,12},{0,12,12,0,12,12,0},{0,0,0,0,0,0,31},{0,0,0,31,0,0,0}
+    {0,0,0,0,0,12,12},{0,12,12,0,12,12,0},{0,0,0,0,0,0,31},{0,0,0,31,0,0,0},
+    {1,2,2,4,8,8,16}
 };
 static const uint8_t *letter_rows(char c) {
     if (c >= '0' && c <= '9') return s_letters[c - '0'];
@@ -71,6 +72,7 @@ static const uint8_t *letter_rows(char c) {
     if (c == ':') return s_letters[37];
     if (c == '_') return s_letters[38];
     if (c == '-') return s_letters[39];
+    if (c == '/') return s_letters[40];
     return NULL;
 }
 static void setup_pixel(unsigned x, unsigned y, unsigned top, unsigned height, uint16_t color) {
@@ -101,6 +103,7 @@ static void setup_overlay(unsigned top, unsigned height) {
             setup_pixel(x, y, top, height, edge ? 0xccad : 0x18c3);
         }
     }
+    setup_text("POWERED BY GITHUB.COM/DONMA", 238, 1, top, height, 0xccad);
     if (!s_setup_ready) {
         setup_text("WIFI ERROR", 110, 2, top, height, 0xff3a);
         setup_text("OK: EXIT", 210, 2, top, height, 0xccad);

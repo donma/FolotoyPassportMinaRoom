@@ -21,7 +21,7 @@
 
 ## 手機設定稱呼與網路
 
-1. 按下 Passport 的**確定鍵**。畫面會顯示免密碼熱點 `MINA_ROOM_WIFI` 與網址。
+1. 按下 Passport 的**確定鍵**。畫面會顯示免密碼熱點 `MINA_ROOM_WIFI`、網址及底部的 GitHub 署名。
 2. 手機連上該熱點，使用瀏覽器開啟 [http://192.168.4.1](http://192.168.4.1)。手機提示此 Wi-Fi 無網際網路時，請保持連線。
 3. 輸入最多 6 個字元的名字、家用 2.4 GHz Wi-Fi 名稱及密碼，並選擇天氣縣市。天氣預設台北市。
 4. 按「儲存並離開」會保存設定並同步手機時間。也可以在儲存前再按確定鍵退出。
@@ -50,13 +50,13 @@ ZIP 內包含以下檔案。
 壓縮檔 SHA-256
 
 ```text
-3fd40cfa1917229ad368fc409bb84acc4abc91d6c036959a19a51535013567fb
+ead3daf904219ce87484fd85f2eb9b13739a9164ddbb988a1de827e508f7ae37
 ```
 
 應用程式 `FoloToy-AI-Passport.bin` SHA-256
 
 ```text
-6452d0e16e94d3143ab2dd3d5c1062aac7472a1da5c150e86edefbaed5aad59a
+399393bc533faa6113ed53afa2baf1eb159c74bc128bbc676c6a9281c171ce3a
 ```
 
 ## 部署前請先確認
@@ -86,7 +86,7 @@ release/MinaRoom-Passport.zip 到我電腦連接的 FoloToy AI Passport。
 
 這個韌體針對 ESP32-C3、8 MB Flash。請先確認實際裝置、串列埠、
 Flash 容量及原本的分區表，並備份整個 Flash 到本機。確認 ZIP 的
-SHA-256 為 3fd40cfa1917229ad368fc409bb84acc4abc91d6c036959a19a51535013567fb。
+SHA-256 為 ead3daf904219ce87484fd85f2eb9b13739a9164ddbb988a1de827e508f7ae37。
 
 將原分區表與 README 所列的 NVS、PHY、userdata、assets 位址與大小
 比對。若硬體不符、備份失敗、分區不相容，或無法確定資料保留方式，
