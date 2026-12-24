@@ -2,7 +2,7 @@
 
 把 Mina 的房間帶到 FoloToy AI Passport。這個版本可離線顯示房間，播放短動畫，並提供可切換的背景音樂。本儲存庫提供 Passport 版客製程式、已編譯韌體、部署說明與 AI Agent 提示詞。
 
-![Mina 房間動畫示意](docs/preview.gif)
+![Mina 房間動畫示意](docs/passport-ui-dialogue.gif)
 
 上圖以房間動畫素材模擬 Passport 畫面，包含左上問候與下方對話框，並非裝置螢幕實拍。實際色彩、畫質與動作流暢度可能不同。
 
