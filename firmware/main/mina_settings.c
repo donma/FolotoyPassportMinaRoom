@@ -38,6 +38,7 @@ static int64_t station_started, last_poll;
 static httpd_handle_t server;
 static bool saved;
 static bool time_ready, forecast_ready, weather_running;
+static bool settings_suspended, resume_station;
 static bool weather_done, weather_success;
 static mina_forecast_t forecast, weather_result;
 static int64_t next_refresh;
@@ -288,6 +289,21 @@ void mina_settings_stop(void) {
     stop_wifi();
     start_station();
 }
+bool mina_settings_suspend(void) {
+    // The weather worker owns a socket until it finishes. Let it finish first.
+    if (server || weather_running) return false;
+    if (settings_suspended) return true;
+    resume_station = station;
+    stop_wifi();
+    settings_suspended = true;
+    return true;
+}
+void mina_settings_resume(void) {
+    if (!settings_suspended) return;
+    settings_suspended = false;
+    if (resume_station) next_refresh = esp_timer_get_time();
+    resume_station = false;
+}
 bool mina_settings_saved(void) { return __atomic_load_n(&saved, __ATOMIC_ACQUIRE); }
 void mina_settings_get_bitmap(uint8_t bitmap[336]) { memcpy(bitmap, cfg.bitmap, sizeof(cfg.bitmap)); }
 bool mina_settings_time_ready(void) { return time_ready; }
@@ -308,6 +324,7 @@ static void weather_task(void *arg) {
     vTaskDelete(NULL);
 }
 void mina_settings_poll(void) {
+    if (settings_suspended) return;
     int64_t now = esp_timer_get_time();
     if (now - last_poll < 1000000) return;
     last_poll = now;

@@ -2,6 +2,8 @@
 #include "mina_music.h"
 #include "mina_records.h"
 #include "mina_settings.h"
+#include "mina_standby.h"
+#include "mina_power_policy.h"
 #include "mina_info.h"
 #include "key_guard.h"
 #include "bsp_button.h"
@@ -81,7 +83,8 @@ static void on_key(bsp_btn_t key, bsp_btn_ev_t event, void *user)
     // A wake-up press must be released before it can trigger an action.
     if (key_guard_consume(&s_key_guard, event == BSP_BTN_RELEASE, esp_timer_get_time())) return;
     if (!s_input_ready || !s_keys) return;
-    if (event != BSP_BTN_CLICK && event != BSP_BTN_DOUBLE) return;
+    if (event != BSP_BTN_PRESS && event != BSP_BTN_CLICK && event != BSP_BTN_DOUBLE &&
+        event != BSP_BTN_LONG) return;
     key_event_t e = {key, event};
     xQueueSend(s_keys, &e, 0);
 }
@@ -116,6 +119,7 @@ void app_main(void)
     s_input_ready = true;
     ESP_LOGI(TAG, "Mina Room ready, room %u/%u", room + 1, (unsigned)MINA_ROOMS);
     int64_t now = esp_timer_get_time();
+    int64_t last_activity = now;
     int64_t next = now + 3000000;
     int64_t next_message = now + 20000000;
     int64_t next_info_check = now;
@@ -123,6 +127,7 @@ void app_main(void)
     int frame = 0;
     bool playing = false;
     bool setup = false, setup_failed = false;
+    bool standby_pending = false;
     int64_t saved_at = 0, failed_at = 0;
     int64_t animation_started = 0;
     while (true) {
@@ -131,7 +136,11 @@ void app_main(void)
             if ((int)e.key == BATTERY_EVENT) {
                 mina_display_battery((int)e.event - 1);
                 if (!playing) mina_display_frame(room, frame);
-            } else if (e.key == BSP_BTN_OK) {
+            } else if (e.event == BSP_BTN_PRESS) {
+                last_activity = esp_timer_get_time();
+                standby_pending = false;
+            } else if (e.key == BSP_BTN_OK && e.event == BSP_BTN_CLICK) {
+                last_activity = esp_timer_get_time();
                 if (setup) {
                     if (!setup_failed) mina_settings_stop();
                     if (!setup_failed && mina_settings_saved()) {
@@ -141,15 +150,22 @@ void app_main(void)
                     setup = setup_failed = false;
                     saved_at = 0;
                     mina_display_setup(false, false);
+                    mina_display_frame(room, frame);
                 } else {
+                    standby_pending = true;
+                }
+            } else if (e.key == BSP_BTN_OK && e.event == BSP_BTN_LONG) {
+                last_activity = esp_timer_get_time();
+                if (!setup) {
                     playing = false;
                     setup = true;
                     setup_failed = !mina_settings_start();
                     if (setup_failed) failed_at = esp_timer_get_time();
                     mina_display_setup(true, !setup_failed);
+                    mina_display_frame(room, frame);
                 }
-                mina_display_frame(room, frame);
-            } else if (!setup && e.key == BSP_BTN_DOWN) {
+            } else if (!setup && e.key == BSP_BTN_DOWN && e.event == BSP_BTN_CLICK) {
+                last_activity = esp_timer_get_time();
                 room = (room + 1 + esp_random() % (MINA_ROOMS - 1)) % MINA_ROOMS;
                 playing = true;
                 choose_message();
@@ -158,7 +174,8 @@ void app_main(void)
                 animation_started = esp_timer_get_time();
                 next = esp_timer_get_time() + 200000;
                 mina_display_frame(room, frame);
-            } else if (!setup && e.key == BSP_BTN_UP) {
+            } else if (!setup && e.key == BSP_BTN_UP && e.event == BSP_BTN_CLICK) {
+                last_activity = esp_timer_get_time();
                 mina_music_toggle();
             }
         }
@@ -172,6 +189,7 @@ void app_main(void)
                 mina_display_setup(false, false);
                 setup = false;
                 saved_at = 0;
+                last_activity = now;
                 mina_display_frame(room, frame);
             }
         }
@@ -179,9 +197,39 @@ void app_main(void)
             setup = setup_failed = false;
             mina_display_setup(false, false);
             mina_display_frame(room, frame);
+            last_activity = now;
         }
         mina_settings_poll();
         if (setup) continue;
+        if (mina_idle_expired(now, last_activity)) standby_pending = true;
+        if (standby_pending && mina_settings_suspend()) {
+            standby_pending = false;
+            if (mina_music_suspend()) {
+                playing = false;
+                s_input_ready = false;
+                xQueueReset(s_keys);
+                bsp_display_backlight(MINA_STANDBY_BACKLIGHT);
+                esp_err_t backlight = bsp_display_backlight_keep_alive();
+                bool woke = false;
+                if (backlight == ESP_OK) {
+                    woke = mina_standby_wait(on_key, NULL);
+                } else {
+                    ESP_LOGW(TAG, "Standby backlight setup failed: %s", esp_err_to_name(backlight));
+                }
+                bsp_display_backlight(68);
+                mina_music_resume();
+                s_input_ready = true;
+                ESP_LOGI(TAG, "Standby %s", woke ? "resumed" : "unavailable");
+            } else {
+                ESP_LOGW(TAG, "Standby audio preparation failed");
+            }
+            mina_settings_resume();
+            now = esp_timer_get_time();
+            last_activity = now;
+            next_message = now + 20000000;
+            next_info_check = now;
+            continue;
+        }
         if (s_message_mode && now >= next_info_check) {
             next_info_check = now + 1000000;
             time_t minute = time(NULL) / 60;

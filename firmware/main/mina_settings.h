@@ -10,5 +10,7 @@ void mina_settings_stop(void);
 bool mina_settings_saved(void);
 void mina_settings_get_bitmap(uint8_t bitmap[336]);
 void mina_settings_poll(void);
+bool mina_settings_suspend(void);
+void mina_settings_resume(void);
 bool mina_settings_time_ready(void);
 bool mina_settings_forecast(mina_forecast_t *forecast);

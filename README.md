@@ -10,10 +10,11 @@
 
 - 內建 14 組房間。
 - 開機隨機顯示房間，左上角預設顯示「您好，主人」，可改為自己的稱呼。
-- 右上角顯示電池電量，每 30 秒讀取一次。暫時無法讀取時顯示 `--`。
+- 右上角顯示電池電量，正常運作時每 30 秒讀取一次。喚醒後會繼續定期更新，最久約 30 秒才重新讀取。暫時無法讀取時顯示 `--`。
 - **上鍵**切換背景音樂開關。開機預設關閉。
 - **下鍵**隨機切換至另一間房間，並立即播放該房間的動畫。
-- **確定鍵**進入連線設定模式。再按一次確定鍵即可離開，手機儲存成功也會自動離開。
+- **短按確定鍵**進入省電，再短按一次恢復。**長按確定鍵約半秒**進入連線設定模式。設定中短按確定鍵可離開，手機儲存成功也會自動離開。
+- **3 分鐘沒有按鍵操作**會自動省電。省電時背光維持 1%、房間固定、音樂暫停並關閉 Wi-Fi。恢復時只會繼續原本已開啟的音樂，背光回到 68%。背光持續亮著會增加待機耗電。
 - 動畫取樣自原影片整段，目標每秒 5 格，播放完成後停在最後一格。實際播放速度受硬體負載影響。
 - 背景音樂依原網頁版的即時合成方式移植並簡化，音色可能與網頁版不同。
 - 下方對話框會隨機顯示原本問候語、現在時間或明天天氣。無法連網更新時使用原本的問候詞庫。
@@ -21,7 +22,7 @@
 
 ## 手機設定稱呼與網路
 
-1. 按下 Passport 的**確定鍵**。畫面會顯示免密碼熱點 `MINA_ROOM_WIFI`、網址及底部的 GitHub 署名。
+1. 在正常畫面**長按 Passport 的確定鍵約半秒**。畫面會顯示免密碼熱點 `MINA_ROOM_WIFI`、網址及底部的 GitHub 署名。
 2. 手機連上該熱點，使用瀏覽器開啟 [http://192.168.4.1](http://192.168.4.1)。手機提示此 Wi-Fi 無網際網路時，請保持連線。
 3. 輸入最多 6 個字元的名字、家用 2.4 GHz Wi-Fi 名稱及密碼，並選擇天氣縣市。天氣預設台北市。
 4. 按「儲存並離開」會保存設定並同步手機時間。也可以在儲存前再按確定鍵退出。
@@ -50,13 +51,13 @@ ZIP 內包含以下檔案。
 壓縮檔 SHA-256
 
 ```text
-ead3daf904219ce87484fd85f2eb9b13739a9164ddbb988a1de827e508f7ae37
+d96a3145a5dfbc15fbd0546c0b44bbccacaa6b1f029965e413c06d60df244f46
 ```
 
 應用程式 `FoloToy-AI-Passport.bin` SHA-256
 
 ```text
-399393bc533faa6113ed53afa2baf1eb159c74bc128bbc676c6a9281c171ce3a
+b076fa9660648bfc311e08c28ae5a0a7fe670d20ef6706dc64f833f8f31d59b3
 ```
 
 ## 部署前請先確認
@@ -86,7 +87,7 @@ release/MinaRoom-Passport.zip 到我電腦連接的 FoloToy AI Passport。
 
 這個韌體針對 ESP32-C3、8 MB Flash。請先確認實際裝置、串列埠、
 Flash 容量及原本的分區表，並備份整個 Flash 到本機。確認 ZIP 的
-SHA-256 為 ead3daf904219ce87484fd85f2eb9b13739a9164ddbb988a1de827e508f7ae37。
+SHA-256 為 d96a3145a5dfbc15fbd0546c0b44bbccacaa6b1f029965e413c06d60df244f46。
 
 將原分區表與 README 所列的 NVS、PHY、userdata、assets 位址與大小
 比對。若硬體不符、備份失敗、分區不相容，或無法確定資料保留方式，
@@ -161,6 +162,7 @@ git clone https://github.com/minahsutw/MinaRoomMuseSpace.git mina-assets
 python -m pip install Pillow
 
 Copy-Item '<本儲存庫路徑>\firmware\*' passport-build -Recurse -Force
+git -C passport-build apply "<本儲存庫路徑>\firmware\patches\passport-standby-bsp.patch"
 Copy-Item jpeg-reference\main\nn_jpeg passport-build\main\mina_jpeg -Recurse
 Set-Location passport-build
 
@@ -169,6 +171,8 @@ python tools\pack_mina.py --source ..\mina-assets --ffmpeg ffmpeg `
 idf.py set-target esp32c3
 idf.py build
 ```
+
+BSP 修補檔會加入省電喚醒與背光維持功能，請對上述指定版本套用一次。
 
 打包工具會依素材目錄產生 `main/mina.pack`、`main/mina_records.h` 和 `main/mina_greetings.h`。字型或 FFmpeg 版本不同時，產生的檔案可能與發布版不同；若素材超出容量，打包工具會報錯。完成建置後，依 `build/flash_args` 確認位址，並遵守上方備份與分段燒錄說明。不要把原始素材或下載的參考專案直接提交到本儲存庫。
 

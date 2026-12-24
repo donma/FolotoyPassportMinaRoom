@@ -1,0 +1,107 @@
+diff --git a/components/bsp/include/bsp_button.h b/components/bsp/include/bsp_button.h
+index b7e84f5..4ea3c10 100644
+--- a/components/bsp/include/bsp_button.h
++++ b/components/bsp/include/bsp_button.h
+@@ -37,6 +37,11 @@ typedef void (*bsp_btn_cb_t)(bsp_btn_t btn, bsp_btn_ev_t ev, void *user);
+ // ADC 校准失败时返回错误而不是把无效电压解码为按键，修正故障后可重试。
+ esp_err_t bsp_button_init(bsp_btn_cb_t cb, void *user);
+ 
++// Release the ADC and hand GPIO0 to the light-sleep wake source. Reinitialize
++// with bsp_button_init after wake. The caller must disable GPIO wake and pulls
++// before reinitializing the ADC.
++esp_err_t bsp_button_prepare_light_sleep(int *level);
++
+ // deep sleep 专用:停掉三个按键设备、释放共享 ADC unit,再把按键脚交回普通数字输入
+ // 并开启上拉(与板上 10k 外部上拉并联)。level 回填当时该脚电平,1 = 松开。
+ //
+diff --git a/components/bsp/include/bsp_display.h b/components/bsp/include/bsp_display.h
+index 229eb90..d7cb128 100644
+--- a/components/bsp/include/bsp_display.h
++++ b/components/bsp/include/bsp_display.h
+@@ -24,6 +24,10 @@ esp_lcd_panel_io_handle_t bsp_display_io(void);
+ // 背光亮度 0..100(%)。LEDC PWM,0=全灭。
+ void bsp_display_backlight(uint8_t percent);
+ 
++// Keep backlight PWM running in light sleep. This retains the LEDC clock
++// and increases sleep current. Call only when a visible sleep display is wanted.
++esp_err_t bsp_display_backlight_keep_alive(void);
++
+ // deep sleep 专用：关闭显示、让 ST7789 进入 Sleep In，停止背光 PWM，
+ // 将 CS/SCLK/MOSI/DC/背光设为安全电平并在 deep sleep 中保持。调用时必须
+ // 已阻止 LVGL 刷屏，调用后必须立即进入 deep sleep 或重启。
+diff --git a/components/bsp/src/bsp_button.c b/components/bsp/src/bsp_button.c
+index 907f798..9be2f21 100644
+--- a/components/bsp/src/bsp_button.c
++++ b/components/bsp/src/bsp_button.c
+@@ -292,7 +292,7 @@ int bsp_button_read_mv(void) {
+     return mv;
+ }
+ 
+-esp_err_t bsp_button_prepare_deep_sleep(int *level) {
++static esp_err_t button_prepare_sleep(int *level) {
+     if (level) *level = 0;
+ 
+     // ① 先停按键驱动,再放 ADC —— 反过来会让 timer 回调碰到已释放的句柄。
+@@ -319,3 +319,11 @@ esp_err_t bsp_button_prepare_deep_sleep(int *level) {
+     ESP_LOGI(TAG, "按键已释放,深睡唤醒脚 GPIO%d 电平=%d", (int)pin, level ? *level : -1);
+     return ESP_OK;
+ }
++
++esp_err_t bsp_button_prepare_deep_sleep(int *level) {
++    return button_prepare_sleep(level);
++}
++
++esp_err_t bsp_button_prepare_light_sleep(int *level) {
++    return button_prepare_sleep(level);
++}
+diff --git a/components/bsp/src/bsp_display.c b/components/bsp/src/bsp_display.c
+index 1109397..cf591a9 100644
+--- a/components/bsp/src/bsp_display.c
++++ b/components/bsp/src/bsp_display.c
+@@ -18,6 +18,7 @@ static esp_lcd_panel_handle_t    s_panel;
+ static esp_lcd_panel_io_handle_t s_io;
+ static bool                      s_bus_ready;
+ static bool                      s_bl_ready;
++static bool                      s_bl_keep_alive;
+ static bool                      s_ready;
+ 
+ static const gpio_num_t s_deep_sleep_pins[] = {
+@@ -240,6 +241,38 @@ void bsp_display_backlight(uint8_t percent) {
+     ledc_update_duty(BSP_BL_LEDC_MODE, BSP_BL_LEDC_CHANNEL);
+ }
+ 
++esp_err_t bsp_display_backlight_keep_alive(void) {
++    if (!s_bl_ready) return ESP_ERR_INVALID_STATE;
++    if (s_bl_keep_alive) return ESP_OK;
++    uint32_t duty = ledc_get_duty(BSP_BL_LEDC_MODE, BSP_BL_LEDC_CHANNEL);
++    ledc_timer_config_t timer = {
++        .speed_mode = BSP_BL_LEDC_MODE,
++        .timer_num = BSP_BL_LEDC_TIMER,
++        .duty_resolution = BSP_BL_LEDC_RES,
++        .freq_hz = BSP_BL_LEDC_FREQ_HZ,
++        .clk_cfg = LEDC_USE_RC_FAST_CLK,
++    };
++    esp_err_t err = ledc_timer_config(&timer);
++    if (err != ESP_OK) return err;
++    ledc_channel_config_t channel = {
++        .gpio_num = BSP_LCD_BL,
++        .speed_mode = BSP_BL_LEDC_MODE,
++        .channel = BSP_BL_LEDC_CHANNEL,
++        .timer_sel = BSP_BL_LEDC_TIMER,
++        .duty = duty,
++        .hpoint = 0,
++        .sleep_mode = LEDC_SLEEP_MODE_KEEP_ALIVE,
++    };
++    err = ledc_channel_config(&channel);
++    if (err != ESP_OK) {
++        timer.clk_cfg = LEDC_AUTO_CLK;
++        (void)ledc_timer_config(&timer);
++        return err;
++    }
++    s_bl_keep_alive = true;
++    return ESP_OK;
++}
++
+ esp_err_t bsp_display_prepare_deep_sleep(void) {
+     esp_err_t first_error = ESP_OK;
+     if (!s_ready || !s_panel) {

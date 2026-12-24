@@ -4,6 +4,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include <math.h>
 #include <stdint.h>
 
@@ -13,6 +14,9 @@
 #define TABLE 1024
 static const char *TAG = "mina_music";
 static TaskHandle_t task;
+static SemaphoreHandle_t suspend_ack;
+static bool suspend_ok;
+enum { MUSIC_TOGGLE = 1, MUSIC_SUSPEND = 2, MUSIC_RESUME = 4 };
 static const float chords[4][4] = {
     {220.0f, 261.63f, 329.63f, 392.0f},
     {174.61f, 220.0f, 261.63f, 329.63f},
@@ -39,21 +43,39 @@ static void playback(void *unused) {
         }
         phase_increment[s][4]=(uint32_t)(chords[s][2]*2.0f*(4294967296.0/RATE));
     }
-    bool enabled=false, ready=false;
+    bool enabled=false, ready=false, suspended=false;
     unsigned step=0, sample=0;
     int32_t filtered=0;
     int16_t pcm[BLOCK];
     for (;;) {
-        uint32_t toggles=0;
-        if (!enabled) {
-            xTaskNotifyWait(0, UINT32_MAX, &toggles, portMAX_DELAY);
+        uint32_t commands=0;
+        if (!enabled || suspended) {
+            xTaskNotifyWait(0, UINT32_MAX, &commands, portMAX_DELAY);
         } else {
-            xTaskNotifyWait(0, UINT32_MAX, &toggles, 0);
+            xTaskNotifyWait(0, UINT32_MAX, &commands, 0);
         }
-        if (toggles & 1) {
+        if (commands & MUSIC_SUSPEND) {
+            esp_err_t err = ready ? bsp_audio_sleep() : ESP_OK;
+            suspend_ok = err == ESP_OK;
+            suspended = suspend_ok;
+            if (!suspend_ok) {
+                ESP_LOGW(TAG, "Audio suspend failed: %s", esp_err_to_name(err));
+                if (enabled && bsp_audio_wake() != ESP_OK) enabled = ready = false;
+            }
+            xSemaphoreGive(suspend_ack);
+        }
+        if ((commands & MUSIC_RESUME) && suspended) {
+            suspended = false;
+            if (enabled && bsp_audio_wake() != ESP_OK) {
+                ESP_LOGE(TAG, "Audio resume failed");
+                enabled = ready = false;
+            }
+        }
+        if ((commands & MUSIC_TOGGLE) && !suspended) {
             if (enabled) {
                 enabled=false;
                 bsp_audio_set_volume(0);
+                if (ready) (void)bsp_audio_sleep();
                 ESP_LOGI(TAG, "Music off");
             } else {
                 if (!ready) {
@@ -62,6 +84,8 @@ static void playback(void *unused) {
                     if (err!=ESP_OK) { ESP_LOGE(TAG,"Audio setup failed: %s",esp_err_to_name(err)); continue; }
                     ready=true;
                 }
+                esp_err_t wake = bsp_audio_wake();
+                if (wake != ESP_OK) { ESP_LOGE(TAG, "Audio wake failed: %s", esp_err_to_name(wake)); continue; }
                 sample=0; step=0; filtered=0;
                 for (unsigned i=0; i<5; ++i) phase[i]=0;
                 bsp_audio_set_volume(80);
@@ -69,7 +93,7 @@ static void playback(void *unused) {
                 ESP_LOGI(TAG, "Music on");
             }
         }
-        if (!enabled) continue;
+        if (!enabled || suspended) continue;
         for (unsigned n=0; n<BLOCK; ++n) {
             int32_t chord=0;
             for (unsigned i=0; i<4; ++i) {
@@ -100,5 +124,23 @@ static void playback(void *unused) {
     }
 }
 
-bool mina_music_start_task(void) { return xTaskCreate(playback,"mina_music",4096,NULL,4,&task)==pdPASS; }
-void mina_music_toggle(void) { if (task) xTaskNotify(task,1,eIncrement); }
+bool mina_music_start_task(void) {
+    suspend_ack = xSemaphoreCreateBinary();
+    if (!suspend_ack) return false;
+    if (xTaskCreate(playback,"mina_music",4096,NULL,4,&task)==pdPASS) return true;
+    vSemaphoreDelete(suspend_ack);
+    suspend_ack = NULL;
+    return false;
+}
+void mina_music_toggle(void) { if (task) xTaskNotify(task,MUSIC_TOGGLE,eSetBits); }
+bool mina_music_suspend(void) {
+    if (!task) return true;
+    (void)xSemaphoreTake(suspend_ack, 0);
+    xTaskNotify(task, MUSIC_SUSPEND, eSetBits);
+    if (xSemaphoreTake(suspend_ack, pdMS_TO_TICKS(3000)) != pdTRUE) {
+        xTaskNotify(task, MUSIC_RESUME, eSetBits);
+        return false;
+    }
+    return suspend_ok;
+}
+void mina_music_resume(void) { if (task) xTaskNotify(task,MUSIC_RESUME,eSetBits); }
