@@ -2,8 +2,9 @@
 
 #include <stdbool.h>
 
-// Frames 0 and 1 are stills; later frames are animation samples.
-// The greeting overlays are added when each frame is rendered.
+// Frame 0 contains the room controls, frame 1 is the clean still,
+// and the remaining frames are silent animation samples.
 bool mina_display_init(void);
 bool mina_display_frame(unsigned room, unsigned frame);
 void mina_display_greeting(unsigned greeting);
+void mina_display_battery(int percent);

@@ -24,7 +24,35 @@ static DMA_ATTR uint8_t s_band[BSP_LCD_W * 16 * 2] __attribute__((aligned(4)));
 static uint8_t s_jpeg_pool[6144] __attribute__((aligned(4)));
 static SemaphoreHandle_t s_done;
 static unsigned s_greeting;
+static int s_battery = -1;
 void mina_display_greeting(unsigned greeting) { s_greeting = greeting % MINA_GREETINGS; }
+void mina_display_battery(int percent) { s_battery = percent >= 0 && percent <= 100 ? percent : -1; }
+
+// 3x5 bitmap digits, a percent sign, and an unavailable indicator.
+static const uint16_t s_digits[] = {
+    0x7b6f, 0x2492, 0x73e7, 0x73cf, 0x5bc9,
+    0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf,
+    0x5295, 0x01c0
+};
+
+static bool battery_pixel(unsigned x, unsigned y) {
+    if (x >= 179 && x <= 189 && y >= 18 && y <= 26) {
+        if (x == 179 || x == 189 || y == 18 || y == 26) return true;
+        return s_battery >= 0 && x - 180u < (unsigned)s_battery * 8u / 100u;
+    }
+    if (x == 190 && y >= 21 && y <= 23) return true;
+    if (x < 194 || x >= 226 || y < 17 || y >= 27) return false;
+    unsigned column = (x - 194) / 8, dx = ((x - 194) % 8) / 2, dy = (y - 17) / 2;
+    if (dx >= 3 || (x - 194) % 8 >= 6) return false;
+    unsigned glyph = 11;
+    if (s_battery >= 0) {
+        if (column == 3) glyph = 10;
+        else if (column == 0) { if (s_battery < 100) return false; glyph = 1; }
+        else if (column == 1) { if (s_battery < 10) return false; glyph = ((unsigned)s_battery / 10) % 10; }
+        else glyph = (unsigned)s_battery % 10;
+    } else if (column == 0 || column == 3) return false;
+    return (s_digits[glyph] & (1u << (14 - (dy * 3 + dx)))) != 0;
+}
 
 typedef struct {
     const uint8_t *data;
@@ -70,6 +98,15 @@ static int draw_mcu(JDEC *jd, void *bitmap, JRECT *rect)
     if (rect->right == BSP_LCD_W - 1) {
         for (unsigned y = 0; y < height; ++y) {
             unsigned screen_y = rect->top + y;
+            if (screen_y >= 12 && screen_y < 32) {
+                for (unsigned x = 175; x < 229; ++x) {
+                    bool edge = screen_y == 12 || screen_y == 31 || x == 175 || x == 228;
+                    uint16_t color = battery_pixel(x, screen_y) ? 0xff3a : edge ? 0x8c51 : 0x18c3;
+                    unsigned pos = (y * BSP_LCD_W + x) * 2;
+                    s_band[pos] = color >> 8;
+                    s_band[pos + 1] = color;
+                }
+            }
             bool top = screen_y >= 12 && screen_y < 44;
             bool bottom = screen_y >= 264 && screen_y < 304;
             if (!top && !bottom) continue;
